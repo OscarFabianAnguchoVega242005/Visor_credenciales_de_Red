@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Visor de Credenciales de Red</title>
-    <style>
+    <style nonce="{{ csp_nonce }}">
         :root {
             --bg-color: #0b0f19;
             --card-bg: #151f32;
@@ -107,6 +107,22 @@
             font-size: 14px;
         }
 
+        .btn-show {
+            background-color: transparent;
+            border: 1px solid var(--accent-green);
+            color: var(--accent-green);
+            padding: 4px 12px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 13px;
+        }
+
+        .aviso {
+            color: var(--text-muted);
+            font-size: 13px;
+            margin-bottom: 16px;
+        }
+
         .no-password {
             color: var(--text-muted);
             font-style: italic;
@@ -121,6 +137,8 @@
         <a href="/" class="btn-refresh">Actualizar Lista</a>
     </header>
 
+    <p class="aviso">Herramienta solo para uso local. Las contraseñas se muestran una a una y requieren el token que aparece en la consola al arrancar.</p>
+
     <div class="card">
         <table>
             <thead>
@@ -130,22 +148,71 @@
                 </tr>
             </thead>
             <tbody>
-                {% for red in lista_redes %}
+                {% for ssid in lista_redes %}
                 <tr>
-                    <td class="ssid-name">{{ red.ssid }}</td>
+                    <td class="ssid-name">{{ ssid }}</td>
                     <td>
-                        {% if red.password and red.password != "No encontrada" %}
-                            <span class="password-value">{{ red.password }}</span>
-                        {% else %}
-                            <span class="no-password">Red abierta / No disponible</span>
-                        {% endif %}
+                        <button type="button" class="btn-show" data-ssid="{{ ssid }}">Mostrar</button>
                     </td>
                 </tr>
+                {% else %}
+                <tr><td colspan="2" class="no-password">No se encontraron redes guardadas.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
 </div>
+
+<script nonce="{{ csp_nonce }}">
+(function () {
+    // El token viaja en el fragmento (#token=...), que el navegador nunca envía al servidor.
+    var token = null;
+    var match = /(?:^|[#&])token=([^&]+)/.exec(window.location.hash);
+    if (match) {
+        token = decodeURIComponent(match[1]);
+        history.replaceState(null, '', window.location.pathname);
+    }
+
+    function pedirToken() {
+        if (!token) {
+            token = window.prompt('Introduce el token de acceso que aparece en la consola:');
+        }
+        return token;
+    }
+
+    document.querySelectorAll('.btn-show').forEach(function (boton) {
+        boton.addEventListener('click', function () {
+            var celda = boton.parentElement;
+            var t = pedirToken();
+            if (!t) return;
+            fetch('/api/clave', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Access-Token': t },
+                body: JSON.stringify({ ssid: boton.dataset.ssid })
+            }).then(function (r) {
+                return r.json().then(function (data) { return { ok: r.ok, status: r.status, data: data }; });
+            }).then(function (res) {
+                if (!res.ok) {
+                    if (res.status === 401) token = null;
+                    window.alert(res.data.error || 'No fue posible obtener la contraseña.');
+                    return;
+                }
+                var span = document.createElement('span');
+                if (res.data.password) {
+                    span.className = 'password-value';
+                    span.textContent = res.data.password;
+                } else {
+                    span.className = 'no-password';
+                    span.textContent = 'Red abierta / No disponible';
+                }
+                celda.replaceChildren(span);
+            }).catch(function () {
+                window.alert('No fue posible contactar con el servidor local.');
+            });
+        });
+    });
+})();
+</script>
 
 </body>
 </html>
